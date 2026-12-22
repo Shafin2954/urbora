@@ -673,3 +673,12 @@ the approved plan summarized in the first entries below (phases 0–8).
 **Why:** Teammates can fit the estimators from a pinned dataset and demonstrate fresh inference before choosing whether to integrate one into the advisor.
 **Rejected:** Committing a serialized model, since the notebook can generate the fitted artifact during its export step.
 **Impacts:** The experiment runs on CPU with separate one- and two-year estimators. Its output describes district-level planning. The advisor, schemas and deployment configuration are outside this change.
+
+# 2026-12-22
+
+## [21:30] Automatic checks on GitHub and frontend package updates
+**Did:** Added `.github/workflows/ci.yml` (backend tests, frontend lint and build on every push). Bumped `vite` 8.1.5 to 8.4.5 and refreshed `frontend/package-lock.json` for security fixes. Updated `docs/MAP.md`.
+**Decision:** Leave the 4 moderate warnings that remain. They sit in `workbox-build`, used only while building, and no compatible fix exists yet.
+**Why:** Failing tests now show up on GitHub without anyone having to remember to run them.
+**Rejected:** `vite-plugin-pwa` 2.0, a major upgrade nobody has tested against the installed app.
+**Impacts:** CI needs no secrets; the tests never call real services.
