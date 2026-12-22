@@ -676,7 +676,7 @@ the approved plan summarized in the first entries below (phases 0–8).
 
 # 2026-12-22
 
-## [21:30] Automatic checks on GitHub and frontend package updates
+## [21:10] Automatic checks on GitHub and frontend package updates
 **Did:** Added `.github/workflows/ci.yml` (backend tests, frontend lint and build on every push). Bumped `vite` 8.1.5 to 8.4.5 and refreshed `frontend/package-lock.json` for security fixes. Updated `docs/MAP.md`.
 **Decision:** Leave the 4 moderate warnings that remain. They sit in `workbox-build`, used only while building, and no compatible fix exists yet.
 **Why:** Failing tests now show up on GitHub without anyone having to remember to run them.
