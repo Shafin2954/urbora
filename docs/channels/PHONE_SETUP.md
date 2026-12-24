@@ -55,6 +55,15 @@ Pilot, USB only, no Wi-Fi needed.
 4. Missed calls: set `BRIDGE_TOKEN` on both sides and run
    `python -m backend.channels.bridge.adb --backend http://127.0.0.1:8000`.
 
+With a real SMS provider on, the server closes what an outsider could abuse:
+
+- Unsigned `/sms/smsgate` webhooks are accepted only from this laptop, not through a tunnel
+  or proxy. Set `SMSGATE_SIGNING_KEY` for anything else.
+- `/sms/bdapps` and `/ussd/bdapps` answer 404 unless bdapps is the provider in use
+  (`SMS_PROVIDER=bdapps`; `BDAPPS_MODE=live` for USSD) or the emulator is enabled.
+- The live-channels monitor shows what farmers wrote, so it answers 404. For a supervised
+  demo set `CHANNEL_MONITOR_PUBLIC=true`, and turn it off afterwards.
+
 The webhook is idempotent: SMSGate retries a failed delivery for ~2 days, so each event
 id is handled once, signatures older than 5 minutes are refused, and an SMS older than
 15 minutes is recorded but not answered.

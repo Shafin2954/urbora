@@ -16,7 +16,7 @@ Last full rewrite: 2026-11-10 (repo cleanup; replaces the old `repograph.md`).
 | `data/` | Databases and price tables the backend reads (in git), plus `raw/` for local source PDFs (not in git) |
 | `ml/yieldmax/` | Reproducible yield training notebook, team run instructions, metrics and row-level backtest evidence |
 | `docs/` | Everything written for people: spec, research, deploy notes, history |
-| `.github/workflows/ci.yml` | GitHub check on every push: backend tests, frontend lint and build |
+| `.github/workflows/ci.yml` | GitHub check on every push: backend tests, frontend lint, tests and build |
 | `scripts/` | `dev.mjs` (run API + web together), `e2e_farmers.mjs` (Playwright run of three farmers) |
 | `supabase/` | Supabase CLI config + migrations for web accounts (`crops` table, RLS) |
 | `brand/` | Brand kit: name, voice, logo, tokens, asset build scripts |
@@ -90,8 +90,8 @@ The package root is `backend`; import as `backend.agent.loop` and run everything
 
 - Routes (`src/Root.jsx`, hash-based): home (default, `pages/HomePage.jsx`), `#/app` (the advisor, `App.jsx` + `shell.css`), `#/check` (home scrolled to the crop check), `#/market`, `#/dealer`, `#/buyer` (`pages/MarketPage.jsx`, `pages/PartnerPages.jsx`), `#/monitor` (live channel monitor, `components/ChannelMonitor.jsx`).
 - `src/state/useChat.js`: the only place SSE event semantics live. Other state: `useAuth`, `useCrops`, `useGuestSessions` (guests, localStorage), `useSettings`, `useVoice`, `useCheckout`.
-- `src/api/`: one client per backend area (`sse.js` is spec-correct SSE over fetch).
-- Components: `ChatPanel`, `InputRequest` (the intake widgets), `PlanPanel`, `FinancePanel`, `CheckoutPanel`, `AlertPanel`, `GraphPanel` (provenance graph; layout in `lib/graphLayout.js`, data in `lib/traceGraph.js`), `Provenance` (a number renders only with its source), `CropCheck`, `Sidebar`, `SettingsModal`, `AuthScreen`, `SiteNav`, `BrandMark` (logo from `lib/seal.js`).
+- `src/api/`: one client per backend area (`sse.js` is spec-correct SSE over fetch). `http.js` holds every timeout and turns each failure into Bangla or English words; its tests are in `frontend/tests/` (`npm test`).
+- Components: `ChatPanel`, `InputRequest` (the intake widgets), `PlanPanel`, `FinancePanel`, `CheckoutPanel`, `AlertPanel`, `GraphPanel` (provenance graph; layout in `lib/graphLayout.js`, data in `lib/traceGraph.js`), `Provenance` (a number renders only with its source), `CropCheck`, `Notice` (bilingual demo/outage notice), `ErrorBoundary`, `Sidebar`, `SettingsModal`, `AuthScreen`, `SiteNav`, `BrandMark` (logo from `lib/seal.js`).
 - `src/lib/engraving.js`: brand grain pattern; also imported by `brand/scripts`.
 - `src/branding.js`, `src/i18n.js` (UI chrome bn/en; advice is never translated here), `index.css` (design tokens).
 - `public/img/`: generated photos for the home page; their prompts are in `brand/IMAGE_PROMPTS.md`.

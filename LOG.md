@@ -682,3 +682,12 @@ the approved plan summarized in the first entries below (phases 0–8).
 **Why:** Failing tests now show up on GitHub without anyone having to remember to run them.
 **Rejected:** `vite-plugin-pwa` 2.0, a major upgrade nobody has tested against the installed app.
 **Impacts:** CI needs no secrets; the tests never call real services.
+
+# 2026-12-24
+
+## [17:33] Live-site audit: honest failures, clear demo labels, closed holes
+**Did:** Checked the live site with light GETs. Netlify serves the website; every backend URL returns Replit's 404 page "This app isn't live yet", so chat, crop check and market cannot work until the backend is republished. Web app: one request layer (`src/api/http.js`) with timeouts and Bangla/English reasons, bilingual outage notices with retry, an error boundary, a reply that stops part-way is marked incomplete, and the last words of a reply are no longer dropped. Demo payment and marketplace say so in both languages at every step, including the receipt text. Home page no longer presents a dial code or phone numbers as live. Backend: number and length limits on market, checkout and chat input; phone farmers' ids refused in web chat; phone conversations and unsigned provider callbacks closed when a real SMS provider is on; error details kept in our log; unknown `/api` paths are 404 instead of the website. New tests: `backend/tests/test_public_surface.py`, `frontend/tests/`. CI runs both.
+**Decision:** `MARKET_SEED_DEMO=true` in `.replit` adds the labelled demo shops at start, since the hosted disk starts empty. `CHANNEL_MONITOR_PUBLIC` reopens the monitor for a supervised demo.
+**Why:** A portfolio visitor could not tell a down server from a broken product, and a farmer could take a cut-off dose or a simulated receipt as real.
+**Rejected:** Real payments, a real marketplace, or a login for farmers in the market: larger work, listed for the owner.
+**Impacts:** Nothing was deployed. Market actions still trust a typed phone number, so keep the marketplace a demo until numbers are verified by OTP.

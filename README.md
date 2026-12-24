@@ -72,9 +72,9 @@ Run every command from the **repo root**: `backend` is the Python package root.
 .venv/Scripts/python -m pytest backend/tests -q
 ```
 
-650 tests, all in `backend/tests/` (finance, units, ranking, redaction, channel menus, SMS
+685 tests, all in `backend/tests/` (finance, units, ranking, redaction, channel menus, SMS
 budgeting, marketplace, voice). They are hermetic: your real keys in `.env.local` are
-stripped during tests. `npm run build` checks the frontend; `npm run e2e` drives three
+stripped during tests. In `frontend/`, `npm test` checks how the web app handles a slow, old or missing backend, and `npm run build` checks that it compiles; `npm run e2e` drives three
 farmers through the web app with Playwright.
 
 ## Phone channels
