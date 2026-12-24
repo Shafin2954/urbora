@@ -22,6 +22,7 @@ Three rules from CLAUDE.md §2.13 are enforced structurally here, not by care:
 
 from __future__ import annotations
 
+import math
 import os
 import uuid
 from dataclasses import dataclass
@@ -81,13 +82,17 @@ def build_client(mode: str | None = None):
     )
 
 
-def receipt_bn(amount: float, items: list[CheckoutItem], trx_id: str | None) -> str:
+def receipt_bn(amount: float, items: list[CheckoutItem], trx_id: str | None, mode: str = "live") -> str:
     """Bangla SMS receipt, sent with encoding '16' (§4.1).
 
     Bangla words, Western numerals — docs/NOTES.md #17: computed values stay in
     Western numerals so they can be checked against the screen.
     """
-    lines = [f"{BRAND_NAME}: ৳{amount:.2f} কাটা হয়েছে।"]
+    if mode == "simulator":  # a receipt that could be forwarded or screenshotted must say what it is
+        lines = [f"{BRAND_NAME}: ডেমো রসিদ। আসল টাকা কাটা হয়নি।",
+                 "DEMO receipt: no real money was charged.", f"ডেমোর অঙ্ক: ৳{amount:.2f}"]
+    else:
+        lines = [f"{BRAND_NAME}: ৳{amount:.2f} কাটা হয়েছে।"]
     for item in items:
         lines.append(f"- {item.name} {item.qty:g} {item.unit}")
     if trx_id:
@@ -115,7 +120,7 @@ class CheckoutService:
         items: list[CheckoutItem],
     ) -> Quote:
         """Price the basket and register the confirmation. Charges nothing."""
-        if amount <= 0:
+        if not (math.isfinite(amount) and amount > 0):
             raise CheckoutError(f"Amount must be positive, got {amount}")
 
         subscriber_id = to_subscriber_id(mobile)
@@ -126,7 +131,8 @@ class CheckoutService:
             amount=round(float(amount), 2),
             items=tuple(items),
             # The exact wording docs/product/PRD.md §8 Tier2.1 asks for.
-            prompt_bn=f"৳{amount:.2f} কাটা হবে — নিশ্চিত?",
+            prompt_bn=(f"ডেমো: ৳{amount:.2f}। আসল টাকা কাটা হবে না।" if self.mode == "simulator"
+                       else f"৳{amount:.2f} কাটা হবে — নিশ্চিত?"),
             expires_at=_now() + QUOTE_TTL,
         )
         self._quotes[_key(farm_id, subscriber_id, amount)] = quote
@@ -184,7 +190,7 @@ class CheckoutService:
             try:
                 sms_raw = self._client.sms_send(
                     subscriber_id=subscriber_id,
-                    message=receipt_bn(quote.amount, list(quote.items), trx_id),
+                    message=receipt_bn(quote.amount, list(quote.items), trx_id, self.mode),
                     encoding="16",
                 )
                 receipt_sent = sms_raw.get("statusCode") == "S1000"

@@ -25,10 +25,12 @@ software.
 """
 
 import asyncio
+import logging
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 # THE CONTRACT (A, frozen H1). Imported, never redefined — a second definition
 # of the request shape is how the two halves silently diverge.
@@ -37,6 +39,12 @@ from backend.schemas import ChatRequest
 from . import sse
 
 router = APIRouter()
+log = logging.getLogger("urbora.chat")
+
+# Ids that belong to a phone (backend/channels/identity.py). They stand for "whoever holds
+# this SIM", which a web request cannot show, and they unlock that farmer's saved land,
+# plan and conversation. Phone channels call the agent directly, never through this route.
+_PHONE_ID = re.compile(r"^(ph|sms|ussd|voice)-")
 
 
 def _load_agent():
@@ -55,6 +63,8 @@ def _load_agent():
 
 @router.post("/api/chat")
 async def chat(payload: ChatRequest, request: Request):
+    if _PHONE_ID.match(payload.session_id) or _PHONE_ID.match(payload.farm_id or ""):
+        raise HTTPException(403, "this conversation belongs to a phone")
     run_turn = _load_agent()
 
     async def events() -> AsyncIterator[dict]:
@@ -82,7 +92,8 @@ async def chat(payload: ChatRequest, request: Request):
             # yield — a missing OPENAI_API_KEY surfacing at client construction,
             # a bad call signature. Naming the exception beats a stream that
             # simply stops, which is indistinguishable from a dead network.
-            yield sse.error(f"agent turn failed: {type(exc).__name__}: {exc}")
+            log.exception("agent turn failed")
+            yield sse.error(f"agent turn failed: {type(exc).__name__}")  # details stay in our log
             yield sse.done()
 
     return sse.sse_response(events(), request)

@@ -315,7 +315,8 @@ SSEEvent = Union[
 class ChatRequest(BaseModel):
     session_id: str
     farm_id: str | None = None
-    message: str
+    # Far longer than any spoken question; stops one request from running up a huge bill.
+    message: str = Field(max_length=4000)
     # Additive and optional, so every existing caller keeps working unchanged.
     # The farmer's chosen reply language from the settings panel. CLAUDE.md
     # rule 10 makes Bangla the default and says the reply mirrors the farmer;

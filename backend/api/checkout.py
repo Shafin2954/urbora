@@ -109,7 +109,7 @@ async def checkout(payload: CheckoutRequest) -> dict:
     return {
         **result.model_dump(),
         "receipt_bn": (
-            receipt_bn(payload.amount, payload.items, result.trx_id)
+            receipt_bn(payload.amount, payload.items, result.trx_id, result.mode)
             if result.status == "success"
             else None
         ),

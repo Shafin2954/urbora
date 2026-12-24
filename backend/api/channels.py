@@ -12,12 +12,16 @@
   against real farmers' messages.
 - `GET  /api/channels/status`        — which providers are live vs simulated.
 - `GET  /api/channels/sessions[/{id}]` — recent phone conversations and their
-  redacted traces, for the live-channels monitor. Masked numbers only.
+  redacted traces, for the live-channels monitor. Masked numbers only. What a
+  farmer wrote is private even with the number masked, so with a real SMS
+  provider these need the emulator, CHANNEL_MONITOR_PUBLIC=true (a supervised
+  demo) or the bridge token.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -49,6 +53,30 @@ def emulator_enabled() -> bool:
 def _require_emulator() -> None:
     if not emulator_enabled():
         raise HTTPException(404, "emulator disabled")
+
+
+def _require_monitor(request: Request) -> None:
+    if emulator_enabled():
+        return
+    if os.environ.get("CHANNEL_MONITOR_PUBLIC", "").strip().lower() in ("1", "true", "yes"):
+        return
+    token = os.environ.get("BRIDGE_TOKEN", "")
+    if not token or not hmac.compare_digest(request.headers.get("X-Bridge-Token", "").encode(), token.encode()):
+        raise HTTPException(404, "monitor is not public on this server")
+
+
+def _require_bdapps_inbound(live: bool) -> None:
+    """bdapps does not sign its callbacks, so anyone can post one naming any phone number.
+    Harmless in the simulator. With a real SMS provider it would make our SIM text that
+    number, so accept them only where bdapps is the provider actually in use."""
+    if not live and not emulator_enabled():
+        raise HTTPException(404, "bdapps is not in use on this server")
+
+
+def _is_loopback(request: Request) -> bool:
+    """Direct from this machine (adb reverse), not through a proxy or tunnel."""
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1") and "x-forwarded-for" not in request.headers
 
 
 async def _answer_sms(msisdn: str, text: str, provider_name: str, ref: str | None) -> None:
@@ -104,10 +132,15 @@ async def smsgate_webhook(request: Request, background: BackgroundTasks) -> dict
             log.warning("SMSGate webhook refused: timestamp off by %s s (phone/laptop clock?)",
                         int(time.time() - int(ts)) if ts.isdigit() else "?")
             raise HTTPException(401, "stale signature")
+    elif sms.provider().mode == "live" and not _is_loopback(request):
+        log.warning("SMSGate webhook refused: unsigned and not from this machine. Set SMSGATE_SIGNING_KEY.")
+        raise HTTPException(401, "unsigned webhook")
     try:
         body = json.loads(raw or b"{}")
     except ValueError:
         raise HTTPException(400, "not JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "not a webhook event")
     event = body.get("event")
     payload = body.get("payload") or {}
     if body.get("id") and not store.mark_webhook_seen(f"smsgate:{body['id']}"):
@@ -135,6 +168,7 @@ async def smsgate_webhook(request: Request, background: BackgroundTasks) -> dict
 
 @router.post("/sms/bdapps")
 async def bdapps_mo(request: Request, background: BackgroundTasks) -> dict:
+    _require_bdapps_inbound(live=sms.provider().name == "bdapps")
     body = await request.json()
     address = str(body.get("sourceAddress", "")).removeprefix("tel:")
     background.add_task(_answer_sms, address, body.get("message", ""), "bdapps", body.get("requestId"))
@@ -183,12 +217,14 @@ async def emulator_inbox(msisdn: str) -> dict:
 
 
 @router.get("/sessions")
-async def sessions(limit: int = 30) -> dict:
+async def sessions(request: Request, limit: int = 30) -> dict:
+    _require_monitor(request)
     return {"sessions": store.list_channel_sessions(min(max(limit, 1), 100))}
 
 
 @router.get("/sessions/{session_id}")
-async def session_detail(session_id: str) -> dict:
+async def session_detail(session_id: str, request: Request) -> dict:
+    _require_monitor(request)
     turns = store.get_channel_turns(session_id)
     if not turns:
         raise HTTPException(404, "no such session")
@@ -274,6 +310,7 @@ def _bdapps_ussd_send(session_id: str, address: str, message: str, end: bool) ->
 @router.post("/ussd/bdapps")
 async def bdapps_ussd(request: Request) -> dict:
     """bdapps USSD MO: `mo-init` when the farmer dials, `mo-cont` per reply."""
+    _require_bdapps_inbound(live=os.environ.get("BDAPPS_MODE", "simulator").strip().lower() == "live")
     from backend.channels.ussd import ussd_request
     body = await request.json()
     address = str(body.get("sourceAddress", ""))

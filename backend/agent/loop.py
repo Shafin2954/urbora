@@ -384,7 +384,10 @@ def run_turn_sync(
                 message=f"iteration guard: stopped after {cfg.max_iterations} tool rounds"
             )
     except Exception as e:  # noqa: BLE001 — surface API/network failure, still emit done
-        yield ErrorEvent(message=f"agent error: {e}")
+        # The visitor's screen gets the kind of failure only: a provider's own text can carry
+        # account details (part of a key, an organisation id). The full text stays in our log.
+        print(f"[turn] failed: {type(e).__name__}: {e}")
+        yield ErrorEvent(message=f"agent error: {type(e).__name__}")
 
     print(
         f"[turn] model={cfg.model} iters={iterations} "

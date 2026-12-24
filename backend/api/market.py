@@ -8,10 +8,19 @@ README; production moves them to phone OTP.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.market import inputs, produce
+
+# JSON numbers may be NaN or Infinity in Python, and one such price from one self-registered
+# dealer used to break the product search for every farmer. Bounds are far above any real sale.
+Money = Annotated[float, Field(gt=0, le=10_000_000, allow_inf_nan=False)]
+Quantity = Annotated[float, Field(gt=0, le=10_000_000, allow_inf_nan=False)]
+Packs = Annotated[int, Field(ge=1, le=100_000)]
+Name = Annotated[str, Field(min_length=1, max_length=80)]
 
 router = APIRouter(prefix="/api/market", tags=["market"])
 
@@ -43,7 +52,7 @@ def _fail(exc: Exception) -> HTTPException:
 
 
 @router.get("/inputs")
-async def find(product: str, district: str, quantity: float | None = None) -> dict:
+async def find(product: str, district: str, quantity: Quantity | None = None) -> dict:
     result = inputs.find_inputs(product, district, quantity)
     if result.get("error"):
         raise HTTPException(422, result["error"])
@@ -54,7 +63,7 @@ class OrderIn(BaseModel):
     farm_id: str | None = None
     msisdn: str | None = None
     product_id: str
-    packs: int
+    packs: Packs
     payment: str = "cod"
 
 
@@ -92,8 +101,8 @@ class ListingIn(BaseModel):
     farm_id: str | None = None
     msisdn: str | None = None
     crop: str
-    qty_kg: float
-    asking_price_per_kg: float | None = None
+    qty_kg: Quantity
+    asking_price_per_kg: Money | None = None
     district: str | None = None
 
 
@@ -134,10 +143,10 @@ async def respond(offer_id: int, payload: OfferResponse) -> dict:
 
 
 class DealerIn(BaseModel):
-    name: str
+    name: Name
     district: str
     msisdn: str
-    upazila: str | None = None
+    upazila: Name | None = None
 
 
 @router.post("/dealers")
@@ -162,11 +171,11 @@ async def dealer_home(x_dealer_token: str | None = Header(default=None)) -> dict
 
 class ProductIn(BaseModel):
     generic: str
-    brand_name: str
-    pack_size: float
+    brand_name: Name
+    pack_size: Quantity
     pack_unit: str
-    price_bdt: float
-    stock_packs: int
+    price_bdt: Money
+    stock_packs: int = Field(ge=0, le=100_000)
     product_id: str | None = None
 
 
@@ -204,7 +213,7 @@ async def dealer_status(order_id: int, payload: StatusIn,
 
 
 class BuyerIn(BaseModel):
-    name: str
+    name: Name
     kind: str
     district: str
     msisdn: str
@@ -232,8 +241,8 @@ async def buyer_home(x_buyer_token: str | None = Header(default=None)) -> dict:
 
 class OfferIn(BaseModel):
     listing_id: int
-    price_per_kg: float
-    qty_kg: float | None = None
+    price_per_kg: Money
+    qty_kg: Quantity | None = None
     pickup_date: str | None = None
 
 

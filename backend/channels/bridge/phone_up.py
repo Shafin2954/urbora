@@ -121,7 +121,7 @@ def setup(phone: Phone, backend_port: int, auth: tuple[str, str] | None) -> bool
                "401 = wrong SMSGATE_USER/PASSWORD; they change when the app's server is reset"):
         return False
     if not os.environ.get("SMSGATE_SIGNING_KEY"):
-        print("  [..] SMSGATE_SIGNING_KEY not set: webhooks are accepted unsigned. "
+        print("  [..] SMSGATE_SIGNING_KEY not set: unsigned webhooks are accepted from this laptop only. "
               "Copy it from the app (Settings -> Webhooks -> Signing Key) to verify them.")
     if os.environ.get("SMS_PROVIDER", "simulator") != "smsgate":
         print("  [..] SMS_PROVIDER is not 'smsgate': replies still go to the simulator. "

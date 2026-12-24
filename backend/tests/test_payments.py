@@ -137,7 +137,15 @@ def test_quote_charges_nothing(service):
 
 def test_quote_prompt_is_the_bangla_confirmation(service):
     quote = service.quote(farm_id="f1", mobile=MOBILE, amount=50.0, items=ITEMS)
-    assert quote.prompt_bn == "৳50.00 কাটা হবে — নিশ্চিত?"
+    assert quote.prompt_bn == "ডেমো: ৳50.00। আসল টাকা কাটা হবে না।"
+    live = CheckoutService(client=BdappsClient(app_id="APP_1", password="x" * 32))
+    assert live.quote("f1", MOBILE, 50.0, ITEMS).prompt_bn == "৳50.00 কাটা হবে — নিশ্চিত?"
+
+
+@pytest.mark.parametrize("amount", [float("nan"), float("inf"), 0, -5])
+def test_a_meaningless_amount_is_never_quoted(service, amount):
+    with pytest.raises(CheckoutError):
+        service.quote(farm_id="f1", mobile=MOBILE, amount=amount, items=ITEMS)
 
 
 def test_confirmed_charge_succeeds_and_debits(service):
@@ -252,6 +260,23 @@ def test_receipt_is_bangla_with_western_numerals():
     assert "137.00" in text               # Western numerals (docs/NOTES.md #17)
     assert "913080108430074" in text
     assert "ইউরিয়া" in text
+
+
+def test_demo_receipt_never_claims_money_moved():
+    text = receipt_bn(137.0, ITEMS, "913080108430074", "simulator")
+    assert "আসল টাকা কাটা হয়নি" in text and "no real money was charged" in text
+    assert "কাটা হয়েছে" not in text
+
+
+def test_checkout_route_returns_the_demo_receipt():
+    from fastapi.testclient import TestClient
+
+    from backend.api.main import app
+    body = {"farm_id": "f1", "mobile": MOBILE, "amount": 5.0, "items": [i.model_dump() for i in ITEMS]}
+    client = TestClient(app)
+    assert client.post("/api/checkout/quote", json=body).json()["mode"] == "simulator"
+    paid = client.post("/api/checkout", json=body).json()
+    assert paid["status"] == "success" and "আসল টাকা কাটা হয়নি" in paid["receipt_bn"]
 
 
 # --- the trace must never carry credentials --------------------------------

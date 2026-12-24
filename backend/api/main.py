@@ -10,14 +10,16 @@ Run from the repo root:
 """
 
 import asyncio
+import mimetypes
 import os
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..branding import BRAND_NAME
@@ -39,6 +41,11 @@ async def lifespan(_app: FastAPI):
     """Proactive weather-alert SMS (backend/channels/alerts_job.py), opt-in via
     ALERT_SMS_ENABLED so tests and plain dev runs never text anyone."""
     task = None
+    if os.environ.get("MARKET_SEED_DEMO", "").strip().lower() in ("1", "true", "yes"):
+        # The hosted disk starts empty on every deploy, so without this the marketplace
+        # shows no shops at all. Idempotent; every row it adds is labelled demo.
+        from backend.market import seed_demo
+        await asyncio.to_thread(seed_demo.seed)
     if os.environ.get("ALERT_SMS_ENABLED", "").strip().lower() in ("1", "true", "yes"):
         from backend.channels import alerts_job
         task = asyncio.create_task(alerts_job.run_forever())
@@ -63,6 +70,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's usual 422, without echoing the input back: a NaN in it cannot be written as
+    JSON (the refusal itself became a 500), and it may hold a phone number."""
+    return JSONResponse(status_code=422, content={
+        "detail": [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]})
 
 
 app.include_router(chat_router)
@@ -137,7 +152,26 @@ async def hello_stream_get(request: Request):
 # first (`npm run build`) and FastAPI serves it directly on port 5000, making
 # the whole app a single process with no cross-origin issues.
 
+mimetypes.add_type("image/webp", ".webp")  # unknown to Python on some systems
+
 _DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
+def static_target(dist: Path, full_path: str) -> Path:
+    """The file to answer a non-API GET with.
+
+    A real file in dist (photos, icons, the manifest) is itself; any other path is
+    index.html, so the React router works. An unknown /api path is a 404, never the
+    website: a 200 HTML page there reads to the web app as a successful answer.
+    """
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(404, "no such API route")
+    root = dist.resolve()
+    target = (root / full_path).resolve()
+    if full_path and target.is_relative_to(root) and target.is_file():
+        return target
+    return root / "index.html"
+
 
 if _DIST.exists():
     # Serve hashed asset bundles. Vite puts them under dist/assets/.
@@ -145,5 +179,4 @@ if _DIST.exists():
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa_fallback(full_path: str) -> FileResponse:
-        """Return index.html for every non-API path so the React router works."""
-        return FileResponse(_DIST / "index.html")
+        return FileResponse(static_target(_DIST, full_path))

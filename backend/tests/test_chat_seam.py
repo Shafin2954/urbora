@@ -188,7 +188,8 @@ def test_a_failing_turn_reports_the_error_instead_of_truncating(monkeypatch):
         got = frames(post(client, "hello").text)
 
     assert [e["type"] for e in got] == ["token", "error", "done"]
-    assert "provider refused the request" in got[1]["message"]
+    assert "RuntimeError" in got[1]["message"]
+    assert "provider refused" not in got[1]["message"]  # provider text can hold account details
 
 
 def test_a_failure_before_the_first_yield_is_still_reported(monkeypatch):
@@ -205,4 +206,4 @@ def test_a_failure_before_the_first_yield_is_still_reported(monkeypatch):
         got = frames(post(client, "hello").text)
 
     assert [e["type"] for e in got] == ["error", "done"]
-    assert "Missing credentials" in got[0]["message"]
+    assert "RuntimeError" in got[0]["message"]
