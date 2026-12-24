@@ -5,6 +5,7 @@ import ChannelMonitor from './components/ChannelMonitor.jsx'
 import MarketPage from './pages/MarketPage.jsx'
 import { BuyerPage, DealerPage } from './pages/PartnerPages.jsx'
 import SiteNav from './components/SiteNav.jsx'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
 import './pages/monitor.css'
 import './pages/market.css'
 
@@ -14,6 +15,10 @@ import './pages/market.css'
 // partner pages, #/monitor = live phone conversations (SMS / USSD / voice, for judges).
 // Anything else, including in-page anchors like #how, is the home page.
 export default function Root() {
+  return <ErrorBoundary><Pages /></ErrorBoundary>
+}
+
+function Pages() {
   const [hash, setHash] = useState(window.location.hash)
   useEffect(() => {
     const onHash = () => setHash(window.location.hash)

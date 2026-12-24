@@ -185,7 +185,7 @@ function ButtonPhone() {
           {USSD_PAGES[page].map((line, i) => <span key={line} className={i === 0 && !page ? 'ussd-head' : ''}>{line}</span>)}
         </button>
       </div></div>
-      <figcaption>*3700# ডায়াল করলে এই মেনু। পর্দায় চাপ দিলে পরের পাতা।</figcaption>
+      <figcaption>বাটন মেনুর নমুনা, ডায়াল কোড এখনো চালু হয়নি। পর্দায় চাপ দিলে পরের পাতা।</figcaption>
     </figure>
   )
 }
@@ -273,6 +273,8 @@ export default function HomePage({ scrollTo = null }) {
               <li><Glyph name="keys" />বাটন চাপুন</li>
               <li><Glyph name="sms" />SMS পাঠান</li>
             </ul>
+            <p className="pilot-note">এখন চেষ্টা করা যায় ওয়েবে। কল, SMS আর বাটন মেনু পরীক্ষামূলক, সবার জন্য নম্বর এখনো খোলা হয়নি।
+              {' '}<span lang="en">Try it on the web today. Calls, SMS and the keypad menu are in testing, with no public number yet.</span></p>
           </div>
         </div>
         <figure className="hero-photo">
@@ -410,7 +412,8 @@ export default function HomePage({ scrollTo = null }) {
               <p>কত কেজি, কোন দামে, SMS-এ জানান। ক্রেতার দাম দেখে পছন্দ হলে রাজি হন।</p>
             </a>
           </div>
-          <p className="demo-note">বাজারের দোকান, ক্রেতা আর ফসলের তালিকা ডেমো তথ্য।</p>
+          <p className="demo-note"><b>ডেমো:</b> বাজারের দোকান, ক্রেতা আর ফসলের তালিকা বানানো তথ্য। কোনো আসল কেনাবেচা বা টাকা লেনদেন হয় না।
+            {' '}<span lang="en"><b>Demo:</b> shops, buyers and listings are made up. Nothing is sold and no money moves.</span></p>
         </div>
       </section>
 

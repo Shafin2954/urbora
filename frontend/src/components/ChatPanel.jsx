@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import InputRequest from './InputRequest.jsx'
 import MarkdownLite from '../lib/markdownLite.jsx'
-import { apiUrl } from '../api/client.js'
+import { api, apiUrl } from '../api/client.js'
+import { errorText } from '../api/http.js'
 import { useDictation, useSpeech } from '../state/useVoice.js'
 import BrandMark from './BrandMark.jsx'
 
@@ -110,8 +111,7 @@ export default function ChatPanel({
   const [canDiagnose, setCanDiagnose] = useState(false)
   useEffect(() => {
     let live = true
-    fetch(apiUrl('/api/diagnose/status'))
-      .then((response) => (response.ok ? response.json() : { available: false }))
+    api('/api/diagnose/status')
       .then((body) => live && setCanDiagnose(Boolean(body.available)))
       .catch(() => {})
     return () => { live = false }
@@ -154,11 +154,12 @@ export default function ChatPanel({
     if (messages.length || inputRequest) endRef.current?.scrollIntoView({ block: 'end' })
   }, [messages, inputRequest])
 
-  const submit = () => {
+  const submit = async () => {
     const text = draft.trim()
     if (!text || streaming) return
     setDraft('')
-    onSend(text)
+    // false = it never left this screen; give the farmer their words back.
+    if (await onSend(text) === false) setDraft((now) => now || text)
   }
 
   return (
@@ -218,10 +219,10 @@ export default function ChatPanel({
           // The farmer gets a plain Bangla apology; the raw error (English,
           // developer-facing) stays one tap away for whoever is debugging.
           <div className="error" role="alert">
-            <p>{t('chat.failed')}</p>
+            <p>{errorText(error, settings.language)}</p>
             <details className="error-detail">
               <summary>{t('chat.failedDetail')}</summary>
-              <code>{error}</code>
+              <code>{error.detail || error.message}</code>
             </details>
           </div>
         )}

@@ -7,9 +7,15 @@ export function useAuth() {
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return undefined }
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setLoading(false) })
+    // An unreachable login service must not hold the whole advisor on "loading": show the
+    // sign-in screen (with its guest button) and let onAuthStateChange catch up if it recovers.
+    const giveUp = setTimeout(() => setLoading(false), 8000)
+    supabase.auth.getSession()
+      .then(({ data }) => setSession(data.session))
+      .catch(() => {})
+      .finally(() => { clearTimeout(giveUp); setLoading(false) })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
-    return () => subscription.unsubscribe()
+    return () => { clearTimeout(giveUp); subscription.unsubscribe() }
   }, [])
 
   return {

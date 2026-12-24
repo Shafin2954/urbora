@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { triageCheck, triageOptions } from '../api/triage.js'
+import { errorText } from '../api/http.js'
+import Notice from './Notice.jsx'
 import Value from './Provenance.jsx'
 
 // "ফসলের সমস্যা চিনুন": the product's first job, on the web. Six taps, the same questions the
@@ -33,9 +35,13 @@ export default function CropCheck() {
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    triageOptions().then(setOpts).catch(() => setErr('সার্ভারের সাথে যোগাযোগ হচ্ছে না। একটু পরে আবার চেষ্টা করুন।'))
+  const [down, setDown] = useState(null)
+
+  const loadOptions = useCallback(() => {
+    setDown(null)
+    triageOptions().then(setOpts).catch(setDown)
   }, [])
+  useEffect(loadOptions, [loadOptions])
 
   const crop = useMemo(() => opts?.crops.find((c) => c.key === ans.crop), [opts, ans.crop])
   const organ = useMemo(() => crop?.organs.find((o) => o.key === ans.organ), [crop, ans.organ])
@@ -87,8 +93,8 @@ export default function CropCheck() {
     try {
       const a = parseFloat(String(area).replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)))
       setResult(await triageCheck({ ...ans, area_bigha: a > 0 ? a : null }))
-    } catch {
-      setErr('উত্তর আনা গেল না। আবার চেষ্টা করুন।')
+    } catch (failure) {
+      setErr(errorText(failure))
     } finally {
       setBusy(false)
     }
@@ -105,7 +111,10 @@ export default function CropCheck() {
       </ol>
 
       {err && <p className="check-err" role="alert">{err}</p>}
-      {!opts && !err && <p className="check-wait">প্রশ্ন আনা হচ্ছে…</p>}
+      {down && <Notice onRetry={loadOptions}
+        bn="ফসলের সমস্যা চেনার সার্ভার এখন সাড়া দিচ্ছে না, তাই প্রশ্নগুলো আনা গেল না।"
+        en="The crop check needs our server, which is not answering right now." />}
+      {!opts && !down && <p className="check-wait">প্রশ্ন আনা হচ্ছে…</p>}
 
       {opts && !result && step !== 'area' && (
         <fieldset className="check-step" key={step}>

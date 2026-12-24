@@ -3,6 +3,8 @@ import {
   cancelOrder, createListing, fetchCatalog, fetchDistricts, findInputs, myListings, myOrders,
   placeOrder, priceGuide, remember, respondOffer,
 } from '../api/market.js'
+import { errorText } from '../api/http.js'
+import Notice from '../components/Notice.jsx'
 import SiteNav from '../components/SiteNav.jsx'
 
 // The farmer's marketplace (#/market): buy the inputs the advisor recommended from ranked
@@ -23,7 +25,8 @@ const OFFER_BN = { pending: 'অপেক্ষমাণ', accepted: 'গৃহ�
 const distance = (km) => (km < 1 ? 'একই এলাকায়' : `${km} কিমি দূরে`)
 const SCORE_PARTS = [['price', 'দাম', 40], ['distance', 'দূরত্ব', 30], ['stock', 'মজুদ', 15], ['trust', 'আস্থা', 15]]
 
-function DemoBadge({ on, label = 'ডেমো' }) {
+// Both languages on purpose: a visitor who reads only English must see it too.
+function DemoBadge({ on, label }) {
   return on ? <span className="badge-demo">{label}</span> : null
 }
 
@@ -76,7 +79,7 @@ function Offer({ offer: o, msisdn, onOrder }) {
       <div className="mk-offer-body">
         <div className="mk-offer-head">
           <h4>{o.dealer_name}</h4>
-          <DemoBadge on={o.is_demo} label="ডেমো দোকান" />
+          <DemoBadge on={o.is_demo} label="ডেমো দোকান · Demo" />
           {!o.verified && <span className="badge-quiet">যাচাই হয়নি</span>}
         </div>
         <p className="mk-offer-sub">{o.upazila ? `${o.upazila} · ` : ''}{o.brand_name}, {o.pack_size} {unit} প্যাকেট</p>
@@ -100,9 +103,11 @@ function Offer({ offer: o, msisdn, onOrder }) {
         <p className="mk-unit-price">৳{o.unit_price}/{unit}</p>
         {confirming ? (
           <div className="mk-confirm">
-            <p>{packs} প্যাকেট · <b>{taka(o.price_bdt * packs)}</b> দোকানে নগদে। নিশ্চিত?</p>
+            <p>{packs} প্যাকেট · <b>{taka(o.price_bdt * packs)}</b>{o.is_demo
+              ? <>। ডেমো অর্ডার: টাকা লাগবে না, পণ্যও আসবে না। <span lang="en">Demo order: nothing is paid or delivered.</span></>
+              : <> দোকানে নগদে। নিশ্চিত?</>}</p>
             <div>
-              <button onClick={() => onOrder(o, packs).then(() => setConfirming(false))}>হ্যাঁ, অর্ডার</button>
+              <button onClick={() => onOrder(o, packs).then(() => setConfirming(false))}>{o.is_demo ? 'ডেমো অর্ডার দিন' : 'হ্যাঁ, অর্ডার'}</button>
               <button className="secondary" onClick={() => setConfirming(false)}>না</button>
             </div>
           </div>
@@ -137,11 +142,12 @@ function Buy({ msisdn, districts, catalog, onOrdered }) {
   const search = useCallback(async (generic, where) => {
     setProduct(generic)
     setError('')
+    setResult(null) // never leave another district's or product's shops under a failed search
     setLoading(true)
     try {
       setResult(await findInputs(generic, where))
     } catch (err) {
-      setError(err.message)
+      setError(errorText(err))
     } finally {
       setLoading(false)
     }
@@ -153,7 +159,7 @@ function Buy({ msisdn, districts, catalog, onOrdered }) {
       await placeOrder(msisdn, offer.product_id, packs)
       onOrdered()
     } catch (err) {
-      setError(err.message)
+      setError(errorText(err))
     }
   }
 
@@ -177,11 +183,11 @@ function Buy({ msisdn, districts, catalog, onOrdered }) {
       </aside>
       <section className="mk-results" aria-live="polite">
         {error && <p className="error">{error}</p>}
-        {!result && !loading && (
+        {!result && !loading && !error && (
           <div className="mk-empty">
             <span aria-hidden="true">🛒</span>
             <h3>কী কিনবেন বেছে নিন</h3>
-            <p>বাম পাশ থেকে সার বা ওষুধ বাছলে কাছের দোকানগুলো দাম, দূরত্ব আর মজুদ মিলিয়ে সাজানো দেখাবে।</p>
+            <p>তালিকা থেকে সার বা ওষুধ বাছলে কাছের দোকানগুলো দাম, দূরত্ব আর মজুদ মিলিয়ে সাজানো দেখাবে।</p>
           </div>
         )}
         {loading && <p className="mk-note">দোকান খোঁজা হচ্ছে…</p>}
@@ -195,7 +201,7 @@ function Buy({ msisdn, districts, catalog, onOrdered }) {
             <ol className="mk-offers">
               {result.offers.map((o) => <Offer key={o.product_id} offer={o} msisdn={msisdn} onOrder={order} />)}
             </ol>
-            {!msisdn && <p className="notice">অর্ডার করতে উপরে ফোন নম্বর দিন, অর্ডারের খবর SMS-এ আসবে।</p>}
+            {!msisdn && <p className="notice">অর্ডার করতে উপরে ফোন নম্বর দিন।</p>}
             <p className="mk-rule">সাজানোর নিয়ম: দাম 40 + দূরত্ব 30 + মজুদ 15 + আস্থা 15। টাকা দিয়ে কেউ আগে আসতে পারে না।</p>
           </>
         )}
@@ -225,7 +231,7 @@ function Sell({ msisdn, districts, onListed }) {
       setPrice('')
       onListed()
     } catch (err) {
-      setError(err.message)
+      setError(errorText(err))
     }
   }
 
@@ -252,7 +258,7 @@ function Sell({ msisdn, districts, onListed }) {
         </label>
         <DistrictSelect value={district} onChange={setDistrict} districts={districts} />
         <button disabled={!msisdn}>বিক্রির তালিকায় দিন</button>
-        {!msisdn && <p className="notice">তালিকা করতে উপরে ফোন নম্বর দিন, ক্রেতার দাম SMS-এ আসবে।</p>}
+        {!msisdn && <p className="notice">তালিকা করতে উপরে ফোন নম্বর দিন।</p>}
         {error && <p className="error">{error}</p>}
         <p className="mk-note">SMS থেকেও দেওয়া যায়: <span className="mono">বিক্রি আলু 500 কেজি 22 টাকা</span></p>
       </form>
@@ -268,13 +274,13 @@ function Mine({ msisdn, refresh }) {
   const [error, setError] = useState('')
   const load = useCallback(() => {
     if (!msisdn) return
-    myOrders(msisdn).then((d) => setOrders(d.orders)).catch((e) => setError(e.message))
-    myListings(msisdn).then((d) => setListings(d.listings)).catch((e) => setError(e.message))
+    myOrders(msisdn).then((d) => setOrders(d.orders)).catch((e) => setError(errorText(e)))
+    myListings(msisdn).then((d) => setListings(d.listings)).catch((e) => setError(errorText(e)))
   }, [msisdn])
   useEffect(load, [load, refresh])
 
   if (!msisdn) return <div className="mk-empty"><span aria-hidden="true">📋</span><h3>ফোন নম্বর দিন</h3><p>উপরে নম্বর দিলে আপনার অর্ডার আর বিক্রির তালিকা এখানে দেখা যাবে।</p></div>
-  const act = (fn) => fn().then(load).catch((e) => setError(e.message))
+  const act = (fn) => fn().then(load).catch((e) => setError(errorText(e)))
   return (
     <div className="mk-mine">
       {error && <p className="error">{error}</p>}
@@ -286,7 +292,7 @@ function Mine({ msisdn, refresh }) {
             <li key={o.order_id} className="mk-item">
               <div>
                 <strong>{o.totals.lines[0].name} × {o.totals.lines[0].packs}</strong>
-                <p>#{o.order_id} · {o.dealer.name} <DemoBadge on={o.dealer.is_demo} label="ডেমো দোকান" /></p>
+                <p>#{o.order_id} · {o.dealer.name} <DemoBadge on={o.dealer.is_demo} label="ডেমো দোকান · Demo" /></p>
               </div>
               <div className="mk-item-end">
                 <b>{taka(o.totals.farmer_pays)}</b>
@@ -314,7 +320,7 @@ function Mine({ msisdn, refresh }) {
               {l.offers.map((o) => (
                 <div key={o.offer_id} className="mk-bid">
                   <span>
-                    {o.buyer.name} <DemoBadge on={o.buyer.is_demo} label="ডেমো ক্রেতা" /> · ৳{o.price_per_kg}/কেজি × {o.qty_kg}
+                    {o.buyer.name} <DemoBadge on={o.buyer.is_demo} label="ডেমো ক্রেতা · Demo" /> · ৳{o.price_per_kg}/কেজি × {o.qty_kg}
                     <br />আপনি পাবেন <strong>{taka(o.totals.farmer_receives)}</strong> <small>({OFFER_BN[o.status] ?? o.status})</small>
                   </span>
                   {o.status === 'pending' && l.status === 'open' && (
@@ -341,11 +347,15 @@ export default function MarketPage() {
   const [districts, setDistricts] = useState([{ value: 'Rajshahi', label_bn: 'রাজশাহী' }])
   const [catalog, setCatalog] = useState([])
   const [refresh, setRefresh] = useState(0)
+  const [state, setState] = useState('loading') // loading | ready | down
 
-  useEffect(() => {
-    fetchDistricts().then((d) => setDistricts(d.districts)).catch(() => {})
-    fetchCatalog().then((d) => setCatalog(d.inputs)).catch(() => {})
+  const load = useCallback(() => {
+    setState('loading')
+    Promise.all([fetchDistricts(), fetchCatalog()])
+      .then(([d, c]) => { setDistricts(d.districts); setCatalog(c.inputs); setState('ready') })
+      .catch(() => setState('down'))
   }, [])
+  useEffect(load, [load])
 
   const setMsisdn = (value) => {
     setMsisdnState(value)
@@ -364,14 +374,16 @@ export default function MarketPage() {
           <div>
             <p className="mk-eyebrow">বাজার</p>
             <h1>সার-বীজ কেনা, ফসল বেচা</h1>
-            <p className="mk-lead">কাছের দোকানের দাম মিলিয়ে কিনুন, ফসলের দাম জেনে বেচুন। অর্ডার আর ক্রেতার দামের খবর আসে SMS-এ।</p>
-            <p className="mk-demo-note">এখনকার দোকান ও ক্রেতারা ডেমো তথ্য, পরীক্ষার জন্য।</p>
+            <p className="mk-lead">কাছের দোকানের দাম মিলিয়ে কিনুন, ফসলের দাম জেনে বেচুন। </p>
+            <Notice tone="demo" className="mk-demo-note"
+              bn="এটা ডেমো বাজার। “ডেমো” লেখা দোকান ও ক্রেতা বানানো: অর্ডার দিলে পণ্য আসে না, কোনো টাকাও লাগে না।"
+              en="This is a demo marketplace. Shops and buyers marked “Demo” are made up: nothing is delivered and no money is paid." />
           </div>
           <label className="mk-phone">
             <span>আপনার ফোন নম্বর</span>
             <input className="field mono" inputMode="tel" placeholder="01XXXXXXXXX" value={msisdn}
               onChange={(e) => setMsisdn(e.target.value.trim())} />
-            <small>অর্ডার আর দামের SMS এই নম্বরে যাবে।</small>
+            <small>ডেমো দেখতে নমুনা নম্বরই যথেষ্ট, যেমন 01812345678। <span lang="en">A sample number is enough for the demo.</span></small>
           </label>
         </div>
       </header>
@@ -383,9 +395,13 @@ export default function MarketPage() {
             </button>
           ))}
         </nav>
-        {tab === 'buy' && <Buy msisdn={msisdn} districts={districts} catalog={catalog} onOrdered={done} />}
-        {tab === 'sell' && <Sell msisdn={msisdn} districts={districts} onListed={done} />}
-        {tab === 'mine' && <Mine msisdn={msisdn} refresh={refresh} />}
+        {state === 'loading' && <p className="mk-note" role="status">বাজারের তথ্য আনা হচ্ছে…</p>}
+        {state === 'down' && <Notice onRetry={load}
+          bn="বাজারের সার্ভার এখন সাড়া দিচ্ছে না, তাই দোকান বা দাম দেখানো যাচ্ছে না।"
+          en="The marketplace server is not answering right now, so shops and prices cannot be shown." />}
+        {state === 'ready' && tab === 'buy' && <Buy msisdn={msisdn} districts={districts} catalog={catalog} onOrdered={done} />}
+        {state === 'ready' && tab === 'sell' && <Sell msisdn={msisdn} districts={districts} onListed={done} />}
+        {state === 'ready' && tab === 'mine' && <Mine msisdn={msisdn} refresh={refresh} />}
       </main>
     </div>
   )

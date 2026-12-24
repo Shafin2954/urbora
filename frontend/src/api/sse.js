@@ -17,6 +17,13 @@
  * backend/api/sse.py for the matching decision on the server side).
  */
 
+import { ApiError } from './http.js'
+
+// The server sends a heartbeat comment every 15 s (SSE_HEARTBEAT_SECONDS), so a longer
+// silence means the connection is dead, not that the advisor is thinking.
+export const FIRST_BYTE_TIMEOUT_MS = 60000
+export const STALL_TIMEOUT_MS = 50000
+
 /** Split one raw frame into its payload string, or null if it carries no data. */
 function parseFrame(frame) {
   const dataLines = []
@@ -41,27 +48,64 @@ function parseFrame(frame) {
  * @param {object}   [opts.body]     JSON-serialised request body
  * @param {AbortSignal} [opts.signal] abort to cancel the stream
  * @param {(event: object) => void} opts.onEvent
- * @returns {Promise<void>} resolves when the server closes the stream
+ * @returns {Promise<void>} resolves when the server finishes the turn. Throws ApiError if
+ *   it cannot be reached, goes silent, or closes before its `done` event (a cut-off reply
+ *   must never pass for a whole one: half a dose instruction is worse than none).
  */
-export async function streamSSE(url, { method = 'POST', body, signal, onEvent }) {
-  const response = await fetch(url, {
-    method,
-    headers: {
-      Accept: 'text/event-stream',
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(`${method} ${url} -> HTTP ${response.status} ${response.statusText}`)
+export async function streamSSE(url, {
+  method = 'POST', body, signal, onEvent,
+  firstByteMs = FIRST_BYTE_TIMEOUT_MS, stallMs = STALL_TIMEOUT_MS,
+}) {
+  const controller = new AbortController()
+  let timedOut = false
+  let timer
+  const watch = (ms) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => { timedOut = true; controller.abort() }, ms)
   }
-  if (!response.body) {
-    throw new Error('Response has no readable body — streaming unsupported here.')
-  }
+  const cancel = () => controller.abort()
+  if (signal?.aborted) cancel()
+  signal?.addEventListener('abort', cancel)
 
-  const reader = response.body.getReader()
+  let started = false
+  try {
+    watch(firstByteMs)
+    const response = await fetch(url, {
+      method,
+      headers: {
+        Accept: 'text/event-stream',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      throw new ApiError(response.status >= 500 ? 'server' : response.status === 404 ? 'unavailable' : 'rejected',
+        { status: response.status, detail: `${method} ${url} -> HTTP ${response.status}` })
+    }
+    if (!response.body || !(response.headers.get('content-type') ?? '').includes('event-stream')) {
+      throw new ApiError('unavailable', { status: response.status, detail: `${url} did not answer with an event stream` })
+    }
+    const finished = await readEvents(response.body.getReader(), (event) => {
+      started = true
+      onEvent(event)
+    }, () => watch(stallMs))
+    if (!finished) throw new ApiError('cut', { detail: 'stream closed before its done event' })
+  } catch (err) {
+    if (err instanceof ApiError) throw err
+    if (signal?.aborted && !timedOut) throw err // the caller cancelled
+    // Once text is on screen, any loss of connection is "the reply was cut off".
+    if (started) throw new ApiError('cut', { detail: timedOut ? 'stream went silent' : String(err?.message ?? err) })
+    throw new ApiError(timedOut ? 'timeout' : 'offline', { detail: String(err?.message ?? err) })
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
+/** Decode frames until the stream closes. True if the turn's `done` event arrived. */
+async function readEvents(reader, onEvent, onBytes) {
+  let finished = false
   const decoder = new TextDecoder()
   let buffer = ''
 
@@ -69,6 +113,7 @@ export async function streamSSE(url, { method = 'POST', body, signal, onEvent })
     for (;;) {
       const { value, done } = await reader.read()
       if (done) break
+      onBytes()
 
       // stream:true keeps multi-byte characters intact across chunk
       // boundaries — Bangla is 3 bytes per character in UTF-8 and *will*
@@ -81,15 +126,19 @@ export async function streamSSE(url, { method = 'POST', body, signal, onEvent })
         buffer = buffer.slice(split + 2)
         const payload = parseFrame(frame)
         if (payload === null) continue
+        let event
         try {
-          onEvent(JSON.parse(payload))
+          event = JSON.parse(payload)
         } catch {
           // A malformed frame must not kill a live plan mid-stream.
-          onEvent({ type: 'error', message: `Unparseable SSE payload: ${payload}` })
+          event = { type: 'error', message: `Unparseable SSE payload: ${payload}` }
         }
+        if (event.type === 'done') finished = true
+        onEvent(event)
       }
     }
   } finally {
     reader.cancel().catch(() => {})
   }
+  return finished
 }

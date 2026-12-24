@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Lockup } from './BrandMark.jsx'
+import { errorText } from '../api/http.js'
 
 /**
  * Sidebar: new chat, previous chats, saved crops (accounts only), and the account row.
@@ -34,7 +35,9 @@ export default function Sidebar({
   chats, activeId, onSelect, onCreate, onDelete,
   crops = [], onUpdate, guest, user, onSignIn, onSignOut, onOpenSettings, t,
 }) {
-  const [editing, setEditing] = useState(null)
+  const [editing, setEditingRow] = useState(null)
+  const [saveError, setSaveError] = useState(null)
+  const setEditing = (row) => { setSaveError(null); setEditingRow(row) }
   const [open, setOpen] = useState(false)
 
   const cropName = (crop) => cropNames[crop.label] ?? (crop.label === 'New consultation' ? t('sidebar.noCropChosen') : crop.label)
@@ -42,8 +45,12 @@ export default function Sidebar({
   const save = async (event) => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    await onUpdate(editing.id, Object.fromEntries(fields.map((key) => [key, data.get(key) || null])))
-    setEditing(null)
+    try {
+      await onUpdate(editing.id, Object.fromEntries(fields.map((key) => [key, data.get(key) || null])))
+      setEditing(null)
+    } catch (err) {
+      setSaveError(err)
+    }
   }
 
   const namedCrops = crops.filter((crop) => crop.crop || crop.profile?.last_crop)
@@ -122,6 +129,7 @@ export default function Sidebar({
             <input className="field" name={field} defaultValue={field === 'crop' ? editing.crop ?? '' : editing.profile?.[field] ?? ''} />
           </label>
         ))}
+        {saveError && <p className="error" role="alert">{errorText(saveError)}</p>}
         <div>
           <button>সংরক্ষণ</button>
           <button type="button" className="secondary" onClick={() => setEditing(null)}>বাতিল</button>

@@ -1,17 +1,6 @@
 // Marketplace API (backend/api/market.py). Farmers act by phone number so
 // order/offer SMS reach them; dealers and buyers act with their token.
-import { apiUrl } from './client.js'
-
-async function call(path, { method = 'GET', body, headers = {} } = {}) {
-  const response = await fetch(apiUrl(path), {
-    method,
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`)
-  return data
-}
+import { api as call } from './client.js'
 
 const q = (params) => new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '')).toString()
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import GraphPanel from './GraphPanel.jsx'
+import Notice from './Notice.jsx'
 import { fetchSession, fetchSessions } from '../api/channels.js'
 
 const CHANNEL_BN = { sms: 'SMS', ussd: 'USSD', voice: 'কল' }
@@ -13,10 +14,10 @@ const CHANNEL_BN = { sms: 'SMS', ussd: 'USSD', voice: 'কল' }
  * watching the emulator next to it wants.
  */
 export default function ChannelMonitor({ follow = true }) {
-  const [sessions, setSessions] = useState([])
+  const [sessions, setSessions] = useState(null)
   const [selected, setSelected] = useState(null)
   const [turns, setTurns] = useState([])
-  const [error, setError] = useState('')
+  const [error, setError] = useState(null)
 
   useEffect(() => {
     let alive = true
@@ -25,14 +26,19 @@ export default function ChannelMonitor({ follow = true }) {
         .then((body) => {
           if (!alive) return
           setSessions(body.sessions)
-          setError('')
+          setError(null)
           if (body.sessions.length && (follow || !selected)) {
             setSelected((current) => (follow ? body.sessions[0].session_id : current ?? body.sessions[0].session_id))
           }
         })
-        .catch((err) => alive && setError(err.message))
-    tick()
+        .catch((err) => {
+          if (!alive) return
+          setError(err)
+          // Closed to the public on this server: asking again every few seconds changes nothing.
+          if (err.status === 404 || err.status === 401) clearInterval(id)
+        })
     const id = setInterval(tick, 2500)
+    tick()
     return () => {
       alive = false
       clearInterval(id)
@@ -67,11 +73,20 @@ export default function ChannelMonitor({ follow = true }) {
     <section className="monitor">
       <header className="monitor-head">
         <h2>লাইভ চ্যানেল</h2>
-        {error && <p className="error">{error}</p>}
       </header>
+      {error && (error.status === 404 || error.status === 401 ? (
+        <Notice tone="demo"
+          bn="কৃষকদের ব্যক্তিগত কথোপকথন এখানে দেখানো হয় না। পরীক্ষামূলক (সিমুলেটর) সার্ভারেই শুধু এই পাতা চলে।"
+          en="Farmers' private conversations are not shown publicly. This page only works on a simulator server." />
+      ) : (
+        <Notice
+          bn="সার্ভারের সাথে যোগাযোগ হচ্ছে না। চালু হলে কথোপকথন নিজেই দেখা যাবে।"
+          en="The server is not answering. Conversations will appear here once it is back." />
+      ))}
+      {!sessions && !error && <p className="muted">লোড হচ্ছে…</p>}
       <ul className="monitor-sessions">
-        {sessions.length === 0 && <li className="muted">এখনো কোনো ফোন কথোপকথন নেই।</li>}
-        {sessions.map((s) => (
+        {sessions?.length === 0 && <li className="muted">এখনো কোনো ফোন কথোপকথন নেই।</li>}
+        {sessions?.map((s) => (
           <li key={s.session_id}>
             <button
               className={s.session_id === selected ? 'active' : ''}
@@ -94,9 +109,11 @@ export default function ChannelMonitor({ follow = true }) {
           ))}
         </ol>
       )}
-      <div className="monitor-graph">
-        <GraphPanel trace={trace} usage={null} streaming={false} />
-      </div>
+      {trace.length > 0 && (
+        <div className="monitor-graph">
+          <GraphPanel trace={trace} usage={null} streaming={false} />
+        </div>
+      )}
     </section>
   )
 }

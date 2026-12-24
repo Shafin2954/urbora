@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { apiUrl } from '../api/client.js'
+import { api } from '../api/client.js'
 
-async function request(path, token, options = {}) {
-  const response = await fetch(apiUrl(path), {
-    ...options,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(options.headers ?? {}) },
-  })
-  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail ?? `HTTP ${response.status}`)
-  return response.status === 204 ? null : response.json()
-}
+const request = (path, token, options = {}) =>
+  api(path, { ...options, headers: { Authorization: `Bearer ${token}` } })
 
 export function useCrops(session) {
   const [crops, setCrops] = useState([])
@@ -25,7 +19,7 @@ export function useCrops(session) {
       setCrops(next)
       setActiveCropId((current) => next.some((crop) => crop.id === current) ? current : next[0]?.id ?? null)
       setError(null)
-    } catch (err) { setError(err.message) } finally { setLoading(false) }
+    } catch (err) { setError(err) } finally { setLoading(false) }
   }, [token])
 
   useEffect(() => { refresh() }, [refresh])
@@ -34,16 +28,19 @@ export function useCrops(session) {
       const crop = await request('/api/crops', token, { method: 'POST' })
       setCrops((old) => [crop, ...old]); setActiveCropId(crop.id); setError(null); return crop
     } catch (err) {
-      setError(err.message)
+      setError(err)
       return null
     }
   }, [token])
   const update = useCallback(async (id, changes) => {
-    const crop = await request(`/api/crops/${id}`, token, { method: 'PATCH', body: JSON.stringify(changes) })
+    const crop = await request(`/api/crops/${id}`, token, { method: 'PATCH', body: changes }) // throws: the form shows it
     setCrops((old) => old.map((item) => item.id === id ? crop : item)); return crop
   }, [token])
   const remove = useCallback(async (id) => {
-    await request(`/api/crops/${id}`, token, { method: 'DELETE' })
+    try {
+      await request(`/api/crops/${id}`, token, { method: 'DELETE' })
+      setError(null)
+    } catch (err) { setError(err); return }
     setCrops((old) => old.filter((item) => item.id !== id)); setActiveCropId((current) => current === id ? null : current)
   }, [token])
   return { crops, activeCropId, setActiveCropId, activeCrop: crops.find((crop) => crop.id === activeCropId) ?? null, loading, error, refresh, create, update, remove }

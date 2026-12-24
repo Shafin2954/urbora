@@ -3,6 +3,8 @@ import {
   buyerHome, dealerHome, fetchCatalog, fetchDistricts, makeOffer, registerBuyer, registerDealer,
   remember, saveProduct, setOrderStatus,
 } from '../api/market.js'
+import { errorText } from '../api/http.js'
+import Notice from '../components/Notice.jsx'
 import SiteNav from '../components/SiteNav.jsx'
 
 const NEXT = { placed: ['confirmed', 'cancelled'], confirmed: ['ready', 'cancelled'], ready: ['collected', 'delivered'] }
@@ -17,6 +19,12 @@ function useDistricts() {
     fetchDistricts().then((d) => setList(d.districts)).catch(() => {})
   }, [])
   return list
+}
+
+/** Still loading, or it failed: a failed load used to say "loading" forever. */
+function Loading({ error, onRetry }) {
+  if (error) return <Notice bn={error} en="Your page could not be loaded from the server." onRetry={onRetry} />
+  return <p className="muted" role="status">লোড হচ্ছে…</p>
 }
 
 /** Register, or paste the token received at registration. */
@@ -38,7 +46,7 @@ function Join({ kind, onToken }) {
       const res = await (kind === 'dealer' ? registerDealer(body) : registerBuyer(body))
       setIssued(res.token)
     } catch (err) {
-      setError(err.message)
+      setError(errorText(err))
     }
   }
 
@@ -71,7 +79,7 @@ function Join({ kind, onToken }) {
             </select>
           </label>
         )}
-        <label className="field-label">ফোন (অর্ডার/অফারের SMS আসবে)
+        <label className="field-label">ফোন নম্বর
           <input className="field mono" required inputMode="tel" value={form.msisdn} onChange={set('msisdn')} />
         </label>
         <button>নিবন্ধন করুন</button>
@@ -99,6 +107,9 @@ function Shell({ title, storeKey, kind, children }) {
           <div>
             <p className="mk-eyebrow">{kind === 'dealer' ? 'দোকানদারদের জন্য' : 'ক্রেতাদের জন্য'}</p>
             <h1>{title}</h1>
+            <Notice tone="demo" className="mk-demo-note"
+              bn="এই বাজার এখনো ডেমো: এখানে আসল টাকা লেনদেন বা পণ্য পাঠানো হয় না।"
+              en="This marketplace is still a demo: no real money changes hands and nothing is shipped." />
           </div>
         </div>
       </header>
@@ -115,7 +126,7 @@ function DealerHome({ token, onBadToken }) {
   const [draft, setDraft] = useState({ generic: 'urea', brand_name: '', pack_size: 50, pack_unit: 'kg', price_bdt: '', stock_packs: '' })
   const [error, setError] = useState('')
   const load = useCallback(() => dealerHome(token).then(setData).catch((e) => {
-    if (e.message.includes('token')) onBadToken(); else setError(e.message)
+    if (e.status === 401) onBadToken(); else setError(errorText(e))
   }), [token, onBadToken])
   useEffect(() => { load(); fetchCatalog().then((d) => setCatalog(d.inputs)).catch(() => {}) }, [load])
 
@@ -128,16 +139,16 @@ function DealerHome({ token, onBadToken }) {
       })
       load()
     } catch (err) {
-      setError(err.message)
+      setError(errorText(err))
     }
   }
-  const move = (id, status) => setOrderStatus(token, id, status).then(load).catch((e) => setError(e.message))
-  if (!data) return <p className="muted">লোড হচ্ছে…</p>
+  const move = (id, status) => setOrderStatus(token, id, status).then(load).catch((e) => setError(errorText(e)))
+  if (!data) return <Loading error={error} onRetry={() => { setError(''); load() }} />
   const d = data.dealer
   return (
     <section className="market-section">
       <p><strong>{d.name}</strong>, {d.upazila || d.district} · {d.verified ? 'যাচাইকৃত' : 'যাচাই হয়নি'} · সম্পন্ন অর্ডার {d.completed_orders}
-        {d.is_demo ? <span className="badge-demo">ডেমো</span> : null}</p>
+        {d.is_demo ? <span className="badge-demo">ডেমো · Demo</span> : null}</p>
       {error && <p className="error">{error}</p>}
       <h3>অর্ডার</h3>
       {data.orders.length === 0 && <p className="muted">কোনো অর্ডার নেই।</p>}
@@ -191,7 +202,7 @@ function ProductRow({ product, onSave }) {
   const dirty = p.price_bdt !== product.price_bdt || p.stock_packs !== product.stock_packs
   return (
     <tr>
-      <td>{p.brand_name} {p.is_demo ? <span className="badge-demo">ডেমো</span> : null}</td>
+      <td>{p.brand_name} {p.is_demo ? <span className="badge-demo">ডেমো · Demo</span> : null}</td>
       <td>{p.pack_size} {p.pack_unit}</td>
       <td><input className="field field-narrow" type="number" value={p.price_bdt} onChange={(e) => setP({ ...p, price_bdt: Number(e.target.value) })} /></td>
       <td><input className="field field-narrow" type="number" value={p.stock_packs} onChange={(e) => setP({ ...p, stock_packs: Number(e.target.value) })} /></td>
@@ -205,7 +216,7 @@ function BuyerHome({ token, onBadToken }) {
   const [bids, setBids] = useState({})
   const [error, setError] = useState('')
   const load = useCallback(() => buyerHome(token).then(setData).catch((e) => {
-    if (e.message.includes('token')) onBadToken(); else setError(e.message)
+    if (e.status === 401) onBadToken(); else setError(errorText(e))
   }), [token, onBadToken])
   useEffect(() => { load() }, [load])
 
@@ -215,14 +226,14 @@ function BuyerHome({ token, onBadToken }) {
       await makeOffer(token, { listing_id: listing.listing_id, price_per_kg: Number(bids[listing.listing_id]) })
       load()
     } catch (err) {
-      setError(err.message)
+      setError(errorText(err))
     }
   }
-  if (!data) return <p className="muted">লোড হচ্ছে…</p>
+  if (!data) return <Loading error={error} onRetry={() => { setError(''); load() }} />
   const b = data.buyer
   return (
     <section className="market-section">
-      <p><strong>{b.name}</strong>, {b.district} · {b.verified ? 'যাচাইকৃত' : 'যাচাই হয়নি'}{b.is_demo ? <span className="badge-demo">ডেমো</span> : null}</p>
+      <p><strong>{b.name}</strong>, {b.district} · {b.verified ? 'যাচাইকৃত' : 'যাচাই হয়নি'}{b.is_demo ? <span className="badge-demo">ডেমো · Demo</span> : null}</p>
       {error && <p className="error">{error}</p>}
       <h3>কাছের ফসল (১৫০ কিমির মধ্যে)</h3>
       {data.listings.length === 0 && <p className="muted">এখন কোনো খোলা তালিকা নেই।</p>}
@@ -231,7 +242,7 @@ function BuyerHome({ token, onBadToken }) {
           <li key={l.listing_id} className="card">
             <strong>#{l.listing_id} {CROP_BN[l.crop]} {l.qty_kg} কেজি</strong>, {l.district}
             {l.km != null && ` (${l.km} কিমি)`}{l.asking_price_per_kg ? ` — চাওয়া ৳${l.asking_price_per_kg}/কেজি` : ''}
-            {l.is_demo ? <span className="badge-demo">ডেমো</span> : null}
+            {l.is_demo ? <span className="badge-demo">ডেমো · Demo</span> : null}
             {l.price_guide.farm_gate && (
               <p className="muted small">খামার-দাম ৳{l.price_guide.farm_gate.price_bdt_per_kg}/কেজি ({l.price_guide.farm_gate.date})</p>
             )}

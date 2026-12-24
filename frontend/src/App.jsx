@@ -15,6 +15,8 @@ import { useAuth } from './state/useAuth.js'
 import { useCrops } from './state/useCrops.js'
 import { useSettings } from './state/useSettings.js'
 import { translator } from './i18n.js'
+import { errorText } from './api/http.js'
+import Notice from './components/Notice.jsx'
 import SiteNav from './components/SiteNav.jsx'
 import { useGuestSessions, newGuestSessionId } from './state/useGuestSessions.js'
 import './shell.css'
@@ -133,7 +135,8 @@ export default function App() {
     }
     if (!crops.activeCrop) {
       const crop = await createCrop()
-      if (crop) setPending(text)
+      if (!crop) return false // the reason shows at the top; the composer keeps the text
+      setPending(text)
       return undefined
     }
     return chatSend(text)
@@ -256,7 +259,13 @@ export default function App() {
           {status}
           {guestMode && <button type="button" className="icon-button" onClick={() => setSettingsOpen(true)} aria-label={t('sidebar.settings')} title={t('sidebar.settings')}>⚙</button>}
         </SiteNav>
-        {!guestMode && crops.error && <p className="error" role="alert">{crops.error}</p>}
+        {/* On a phone the status is only a coloured dot, so an outage says so in words. */}
+        {health === 'down' && (
+          <Notice className="shell-notice"
+            bn="পরামর্শের সার্ভার এখন বন্ধ আছে, তাই প্রশ্ন করলে উত্তর আসবে না। চালু হলে এই বার্তা নিজেই সরে যাবে।"
+            en="The advice server is offline right now, so questions will not be answered. This message clears itself when it is back." />
+        )}
+        {!guestMode && crops.error && health !== 'down' && <p className="error" role="alert">{errorText(crops.error, settings.language)}</p>}
 
         {/* Tabs appear only once there is something besides the chat to switch to. On a
             phone they switch panes; on a wide screen the graph sits beside the chat. */}
@@ -294,7 +303,8 @@ export default function App() {
               messages={chat.messages}
               inputRequest={chat.inputRequest}
               streaming={chat.streaming}
-              error={chat.error}
+              // While the outage notice is up, a failed history load is not a second problem.
+              error={health === 'down' && !chat.messages.length ? null : chat.error}
               onSend={send}
               onAnswerInput={chat.answerInput}
               t={t}

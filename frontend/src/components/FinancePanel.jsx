@@ -13,10 +13,11 @@
  * a figure that arrives without provenance.
  */
 import { useState } from 'react'
-import { apiUrl } from '../api/client.js'
+import { api } from '../api/client.js'
+import { errorText } from '../api/http.js'
 import Value, { Assumption } from './Provenance.jsx'
 
-const AREA_UNITS = ['bigha', 'katha', 'decimal', 'acre', 'hectare']
+const AREA_UNITS = [['bigha', 'বিঘা'], ['katha', 'কাঠা'], ['decimal', 'শতক'], ['acre', 'একর'], ['hectare', 'হেক্টর']]
 
 const SCENARIO_LABEL = {
   conservative: 'খারাপ হলে',
@@ -55,24 +56,13 @@ export default function FinancePanel({ finance, farmId, onFinance }) {
     setBusy(true)
     setError(null)
     try {
-      const response = await fetch(apiUrl('/api/finance/recompute'), {
+      const body = await api('/api/finance/recompute', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          farm_id: farmId,
-          overrides: { area: value, area_unit: unit },
-        }),
+        body: { farm_id: farmId, overrides: { area: value, area_unit: unit } },
       })
-      const body = await response.json()
-      if (!response.ok) {
-        // The server names what is missing or uncited; showing that beats a
-        // generic failure, because the usual cause is a price nobody curated.
-        setError(body.detail ?? `HTTP ${response.status}`)
-        return
-      }
       onFinance(body.finance)
     } catch (failure) {
-      setError(String(failure.message ?? failure))
+      setError(failure)
     } finally {
       setBusy(false)
     }
@@ -191,9 +181,9 @@ export default function FinancePanel({ finance, farmId, onFinance }) {
             onChange={(event) => setUnit(event.target.value)}
             aria-label="একক"
           >
-            {AREA_UNITS.map((option) => (
+            {AREA_UNITS.map(([option, label]) => (
               <option key={option} value={option}>
-                {option}
+                {label}
               </option>
             ))}
           </select>
@@ -202,9 +192,12 @@ export default function FinancePanel({ finance, farmId, onFinance }) {
           </button>
         </div>
         {error && (
-          <p className="error" role="alert">
-            <span className="mono detail">{error}</span>
-          </p>
+          // The server names what is missing or uncited, so its detail stays visible
+          // under the plain sentence: the usual cause is a price nobody curated.
+          <div className="error" role="alert">
+            <p>{errorText(error)}</p>
+            {error.detail && <p className="mono detail">{error.detail}</p>}
+          </div>
         )}
       </div>
 

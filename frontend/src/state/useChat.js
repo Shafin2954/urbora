@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiUrl } from '../api/client.js'
+import { api, apiUrl } from '../api/client.js'
+import { ApiError } from '../api/http.js'
 import { streamSSE } from '../api/sse.js'
 
 /**
@@ -49,8 +50,7 @@ export function useChat({ farmId, sessionId, accessToken, language = 'bn', onCro
     const controller = new AbortController()
     const url = guest ? `/api/guest/sessions/${sessionId}` : `/api/sessions/${sessionId}`
     const headers = guest ? {} : { Authorization: `Bearer ${accessToken}` }
-    fetch(apiUrl(url), { headers, signal: controller.signal })
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+    api(url, { headers, signal: controller.signal })
       .then((body) => {
         const history = (body.messages ?? []).flatMap((message, index) => {
           if (!['user', 'assistant'].includes(message.role) || typeof message.content !== 'string') return []
@@ -60,13 +60,15 @@ export function useChat({ farmId, sessionId, accessToken, language = 'bn', onCro
         // created); never let the empty history of a new chat wipe it.
         setMessages((prev) => (prev.length ? prev : history))
       })
-      .catch((err) => { if (!controller.signal.aborted) setError(err.message) })
+      .catch((err) => { if (!controller.signal.aborted) setError(err) })
     return () => controller.abort()
   }, [sessionId, accessToken])
 
   const appendToken = useCallback((text) => {
+    // Read the id now, not inside the updater: React may run that after the stream has ended
+    // and cleared it, which silently dropped the last words of a reply.
+    const id = activeIdRef.current
     setMessages((prev) => {
-      const id = activeIdRef.current
       const index = prev.findIndex((m) => m.id === id)
       if (index === -1) return prev
       const next = [...prev]
@@ -108,10 +110,10 @@ export function useChat({ farmId, sessionId, accessToken, language = 'bn', onCro
           setAlerts((prev) => [...prev, event.alert])
           break
 
-        case 'done':
+        case 'done': {
+          const id = activeIdRef.current
           setUsage(event.usage ?? null)
           setMessages((prev) => {
-            const id = activeIdRef.current
             const index = prev.findIndex((message) => message.id === id)
             if (index === -1) return prev
             const match = prev[index].text.match(/^\s*\[\[CHAT_TITLE:\s*([^\]]{1,80})\]\]\s*/)
@@ -122,9 +124,10 @@ export function useChat({ farmId, sessionId, accessToken, language = 'bn', onCro
             return next
           })
           break
+        }
 
         case 'error':
-          setError(event.message)
+          setError(new ApiError('agent', { detail: event.message }))
           break
 
         default:
@@ -172,7 +175,7 @@ export function useChat({ farmId, sessionId, accessToken, language = 'bn', onCro
           onEvent: handleEvent,
         })
       } catch (err) {
-        if (!controller.signal.aborted) setError(err.message)
+        if (!controller.signal.aborted) setError(err)
       } finally {
         if (abortRef.current === controller) abortRef.current = null
         activeIdRef.current = null

@@ -18,16 +18,16 @@
  *     the phone; a second copy built here would eventually disagree with the SMS.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError } from '../api/http.js'
 import {
-  CheckoutHttpError,
   chargeConfirmed,
   fetchCheckoutMode,
   requestQuote,
 } from '../api/checkout.js'
 
 /** Bangla for the farmer, technical detail kept separately for the judge. */
-function describe(error) {
-  if (error instanceof CheckoutHttpError) {
+function describe(error, mode) {
+  if (error instanceof ApiError && error.status) {
     if (error.status === 409) {
       return {
         bn: 'নিশ্চিতকরণের মেয়াদ শেষ হয়েছে। আবার নিশ্চিত করুন।',
@@ -46,6 +46,13 @@ function describe(error) {
   }
   // A network failure is not a payment failure — say so, because "it failed"
   // and "we don't know whether it failed" are different things to a farmer.
+  if (mode === 'simulator') {
+    return {
+      bn: 'সংযোগ পাওয়া যায়নি। এটা ডেমো, তাই কোনো আসল টাকা কাটা হয়নি।',
+      detail: String(error?.detail || error?.message || error),
+      recoverable: true,
+    }
+  }
   return {
     bn: 'সংযোগ পাওয়া যায়নি। টাকা কাটা হয়নি বলে ধরে নিন, তবে ব্যালেন্স দেখে নিন।',
     detail: String(error?.message ?? error),
@@ -98,11 +105,11 @@ export function useCheckout(basket) {
       setQuote(got)
       setStage('confirm')
     } catch (failure) {
-      if (failure.name !== 'AbortError') setError(describe(failure))
+      if (failure.name !== 'AbortError') setError(describe(failure, mode))
     } finally {
       setBusy(false)
     }
-  }, [basket, body, busy])
+  }, [basket, body, busy, mode])
 
   const confirm = useCallback(async () => {
     // The double-tap guard. The server's quote is single-use so a second charge
@@ -119,7 +126,7 @@ export function useCheckout(basket) {
       setStage('done')
     } catch (failure) {
       if (failure.name === 'AbortError') return
-      const described = describe(failure)
+      const described = describe(failure, quote?.mode ?? mode)
       setError(described)
       // A stale confirmation sends the farmer back to re-confirm rather than
       // leaving a dead "confirm" button that will keep failing.
@@ -130,7 +137,7 @@ export function useCheckout(basket) {
     } finally {
       setBusy(false)
     }
-  }, [body, busy, stage])
+  }, [body, busy, mode, quote, stage])
 
   const cancel = useCallback(() => {
     abort.current?.abort()

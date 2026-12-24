@@ -1,19 +1,9 @@
 // Phone-channel API: the browser phone emulator and the live-channels monitor.
 // See backend/api/channels.py. Emulator routes answer 404 unless the backend
 // runs its SMS provider in simulator mode (or CHANNEL_EMULATOR_ENABLED=true).
-import { apiUrl } from './client.js'
+import { api as call } from './client.js'
 
-async function call(path, options = {}) {
-  const response = await fetch(apiUrl(path), {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  })
-  const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(body.detail || `HTTP ${response.status}`)
-  return body
-}
-
-const post = (path, body) => call(path, { method: 'POST', body: JSON.stringify(body) })
+const post = (path, body) => call(path, { method: 'POST', body })
 
 export const channelStatus = () => call('/api/channels/status')
 export const ussdStep = (sessionId, msisdn, text, init = false) =>
